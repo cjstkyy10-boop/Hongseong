@@ -4,7 +4,9 @@ import {
   BookmarkPlus,
   Check,
   Copy,
+  ExternalLink,
   Loader2,
+  Palette,
   RotateCcw,
   Sparkles,
   Upload,
@@ -31,7 +33,6 @@ function withRo(phrase: string): string {
   const code = trimmed.charCodeAt(trimmed.length - 1);
   if (code >= 0xac00 && code <= 0xd7a3) {
     const jong = (code - 0xac00) % 28;
-    // 받침이 없거나 'ㄹ'(8) 받침이면 '로', 그 외 받침이면 '으로'
     return jong === 0 || jong === 8 ? `${trimmed}로` : `${trimmed}으로`;
   }
   return `${trimmed}로`;
@@ -46,7 +47,7 @@ export function PhotocardPromptView({
   const spot: HongseongSpot =
     HONGSEONG_SPOTS.find((s) => s.id === selectedSpotId) ?? HONGSEONG_SPOTS[0];
 
-  const [sideTab, setSideTab] = useState<'front' | 'back'>('front');
+  const [sideTab, setSideTab] = useState<'front' | 'back' | 'slogan'>('front');
   const [showReference, setShowReference] = useState(false);
 
   // Front prompt blocks
@@ -65,7 +66,24 @@ export function PhotocardPromptView({
   const [customBucket, setCustomBucket] = useState('');
   const [backPoem, setBackPoem] = useState(spot.defaultPoem);
 
-  // Editable prompt text (synced with selections until manually edited)
+  // Slogan & Canva promotion text blocks
+  const [sloganLevel, setSloganLevel] = useState<'beginner' | 'intermediate' | 'advanced'>('intermediate');
+  const [sloganList, setSloganList] = useState<string[]>([
+    `눈부신 바다와 노을이 머무는 ${spot.name}!`,
+    `소중한 친구와 함께 걷는 아름다운 하루`,
+    `지금 캔바에서 나만의 포스터를 완성해봐요!`,
+  ]);
+  const [hashtagList, setHashtagList] = useState<string[]>([
+    `#${spot.name}`,
+    '#캔바디자인',
+    '#포스터제작',
+    '#우리동네자랑',
+    '#힐링여행',
+  ]);
+  const [sloganPromptText, setSloganPromptText] = useState('');
+  const [sloganEdited, setSloganEdited] = useState(false);
+
+  // Editable prompt text
   const [frontPromptText, setFrontPromptText] = useState('');
   const [frontEdited, setFrontEdited] = useState(false);
   const [backPromptText, setBackPromptText] = useState('');
@@ -80,6 +98,7 @@ export function PhotocardPromptView({
   const [savedToast, setSavedToast] = useState('');
   const [isPolishing, setIsPolishing] = useState(false);
   const [isGeneratingBack, setIsGeneratingBack] = useState(false);
+  const [isGeneratingSlogan, setIsGeneratingSlogan] = useState(false);
   const [teacherTip, setTeacherTip] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -89,8 +108,14 @@ export function PhotocardPromptView({
     setSelectedVisuals(spot.visualElements.slice(0, 2));
     setSelectedBuckets(spot.bucketIdeas.slice(0, 2));
     setBackPoem(spot.defaultPoem);
+    setSloganList([
+      `눈부신 바다와 노을이 머무는 ${spot.name}!`,
+      `소중한 친구와 함께 걷는 아름다운 하루`,
+      `지금 캔바에서 나만의 포스터를 완성해봐요!`,
+    ]);
     setFrontEdited(false);
     setBackEdited(false);
+    setSloganEdited(false);
     setTeacherTip('');
   }, [spot.id]);
 
@@ -112,6 +137,16 @@ export function PhotocardPromptView({
     return `친구에게 선물할 ${spot.name} 포토카드 뒷면 글을 쓰려고 해. ${tone} 느낌의 짧은 감성 글(시처럼 6줄, 100자 이내)을 써줘. 그리고 아래에 '<${spot.name} 버킷 리스트>' 제목으로 [${bucketLine}] 내용을 귀여운 체크리스트로 정리해줘.`;
   };
 
+  const computeAutoSloganPrompt = () => {
+    if (sloganLevel === 'beginner') {
+      return `"${spot.name}"에 놀러 가고 싶어지는 짧은 포스터 제목 3개를 알려줘.`;
+    }
+    if (sloganLevel === 'intermediate') {
+      return `너는 센스 넘치는 관광 마케터야. "${spot.name}"의 매력을 담아 초등학생이 클릭하고 싶어지는 포스터 메인 문구 3개와 인스타그램 스타일 해시태그 5개를 추천해줘.`;
+    }
+    return `너는 100만 여행 숏폼 크리에이터야. "${spot.name}"을 중심으로 캔바(Canva) 디자인 포스터에 쓸 메인 카피와 해시태그, 포토카드 뒷면 감성 스토리를 기획해줘.`;
+  };
+
   useEffect(() => {
     if (!frontEdited) {
       setFrontPromptText(computeAutoFrontPrompt());
@@ -124,7 +159,18 @@ export function PhotocardPromptView({
     }
   }, [spot.id, tone, selectedBuckets, backEdited]);
 
-  const activePrompt = sideTab === 'front' ? frontPromptText : backPromptText;
+  useEffect(() => {
+    if (!sloganEdited) {
+      setSloganPromptText(computeAutoSloganPrompt());
+    }
+  }, [spot.id, sloganLevel, sloganEdited]);
+
+  const activePrompt =
+    sideTab === 'front'
+      ? frontPromptText
+      : sideTab === 'back'
+      ? backPromptText
+      : sloganPromptText;
 
   const toggleVisual = (v: string) => {
     setFrontEdited(false);
@@ -161,12 +207,20 @@ export function PhotocardPromptView({
   };
 
   const handleSaveToNotebook = () => {
+    const catName =
+      sideTab === 'front'
+        ? '포토카드 앞면'
+        : sideTab === 'back'
+        ? '포토카드 뒷면'
+        : '핫플 로고송';
     onSavePrompt({
-      category: sideTab === 'front' ? '포토카드 앞면' : '포토카드 뒷면',
+      category: catName,
       title:
         sideTab === 'front'
           ? `${spot.name} (${currentStyle.name})`
-          : `${spot.name} 뒷면 감성 글·버킷리스트`,
+          : sideTab === 'back'
+          ? `${spot.name} 뒷면 감성 글`
+          : `${spot.name} 캔바 홍보 문구`,
       placeName: spot.name,
       promptText: activePrompt,
     });
@@ -174,7 +228,7 @@ export function PhotocardPromptView({
     setTimeout(() => setSavedToast(''), 2200);
   };
 
-  const handlePolishFrontPrompt = async () => {
+  const handlePolishPrompt = async () => {
     setIsPolishing(true);
     setErrorMsg('');
     try {
@@ -182,16 +236,34 @@ export function PhotocardPromptView({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          kind: 'photocard',
-          draftPrompt: frontPromptText,
+          kind: sideTab === 'slogan' ? 'slogan' : sideTab === 'front' ? 'photocard' : 'back',
+          draftPrompt: activePrompt,
           place: spot.name,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || '프롬프트를 다듬지 못했어요.');
-      if (data.polishedPrompt) {
-        setFrontPromptText(data.polishedPrompt);
-        setFrontEdited(true);
+      if (sideTab === 'slogan') {
+        if (data.polishedPrompt) {
+          setSloganPromptText(data.polishedPrompt);
+          setSloganEdited(true);
+        }
+        if (Array.isArray(data.slogans) && data.slogans.length > 0) {
+          setSloganList(data.slogans);
+        }
+        if (Array.isArray(data.hashtags) && data.hashtags.length > 0) {
+          setHashtagList(data.hashtags);
+        }
+      } else if (sideTab === 'front') {
+        if (data.polishedPrompt) {
+          setFrontPromptText(data.polishedPrompt);
+          setFrontEdited(true);
+        }
+      } else {
+        if (data.polishedPrompt) {
+          setBackPromptText(data.polishedPrompt);
+          setBackEdited(true);
+        }
       }
       if (data.teacherTip) {
         setTeacherTip(data.teacherTip);
@@ -234,6 +306,39 @@ export function PhotocardPromptView({
     }
   };
 
+  const handleGenerateSlogans = async () => {
+    setIsGeneratingSlogan(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/ai/polish-prompt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'slogan',
+          draftPrompt: sloganPromptText,
+          place: spot.name,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '홍보 문구를 만들지 못했어요.');
+      if (Array.isArray(data.slogans) && data.slogans.length > 0) {
+        setSloganList(data.slogans);
+      }
+      if (Array.isArray(data.hashtags) && data.hashtags.length > 0) {
+        setHashtagList(data.hashtags);
+      }
+      if (data.teacherTip) {
+        setTeacherTip(data.teacherTip);
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : '홍보 문구 생성 중 오류가 생겼어요.'
+      );
+    } finally {
+      setIsGeneratingSlogan(false);
+    }
+  };
+
   const handleUploadFrontImage = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !file.type.startsWith('image/')) return;
@@ -247,25 +352,38 @@ export function PhotocardPromptView({
     e.target.value = '';
   };
 
+  const handleOpenCanva = () => {
+    window.open('https://www.canva.com/class/join', '_blank', 'noopener,noreferrer');
+  };
+
   return (
     <main className="max-w-[1360px] mx-auto px-6 py-8 space-y-8">
-      {/* Header (Clean title without repetitive region or spot prefix) */}
+      {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <p className="text-sm font-semibold text-[#E86A33] mb-1">
-            포토카드 프롬프트 공방
+            포토카드 및 캔바 홍보 문구 공방
           </p>
           <h1 className="font-display text-3xl md:text-4xl text-[#2D241E]">
-            포토카드 프롬프트 만들기
+            포토카드 프롬프트와 캔바 홍보 문구 만들기
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
+            onClick={handleOpenCanva}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#00C4CC] hover:bg-[#00B2B8] rounded-xl transition-colors whitespace-nowrap cursor-pointer shadow-xs"
+          >
+            <Palette className="w-3.5 h-3.5" />
+            캔바(Canva) 열기
+            <ExternalLink className="w-3 h-3 opacity-80" />
+          </button>
+          <button
+            type="button"
             onClick={() => setShowReference((prev) => !prev)}
             className="px-4 py-2 text-xs font-semibold text-[#5C4C3F] bg-[#F6EFE6] hover:bg-[#EDE1D2] rounded-xl transition-colors whitespace-nowrap cursor-pointer"
           >
-            {showReference ? '예시작 닫기' : '포토카드 예시작 보기'}
+            {showReference ? '예시작 닫기' : '수업 슬라이드 예시 보기'}
           </button>
           <button
             type="button"
@@ -278,29 +396,34 @@ export function PhotocardPromptView({
         </div>
       </div>
 
-      {/* Collapsible Reference Photocard Example */}
+      {/* Collapsible Reference Slide (image_f885be78.png) */}
       {showReference && (
         <section className="bg-white rounded-3xl border border-[#E8DCCB] p-6 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
           <div className="md:col-span-7 rounded-2xl overflow-hidden border border-[#EFE5D8] bg-[#FFFBF5]">
             <img
-              src="/assets/aistudio/image_7b9d687b.png"
-              alt="포토카드 앞면과 뒷면 예시작"
+              src="/assets/aistudio/image_f885be78.png"
+              alt="제미나이로 홍보 문구 만들기 초·중·고급 슬라이드"
               className="w-full h-auto block"
             />
           </div>
           <div className="md:col-span-5 space-y-3">
-            <p className="text-xs font-bold text-[#3D8B68]">완성 목표 예시작</p>
+            <p className="text-xs font-bold text-[#3D8B68]">수업 가이드 슬라이드</p>
             <h2 className="font-display text-2xl text-[#2D241E]">
-              이렇게 앞면과 뒷면을 만들어요!
+              제미나이로 홍보 문구 만들기
             </h2>
             <p className="text-sm text-[#5C4C3F] leading-relaxed">
-              앞면은 제미나이로 만든 따뜻한 수채화 풍경 그림을 넣고, 뒷면은 짧은 감성 글과
-              버킷 리스트를 적어 친구에게 선물하는 나만의 포토카드를 완성해요.
+              초급(제목 3개), 중급(슬로건과 인스타 해시태그), 고급(숏폼 크리에이터 기획) 단계에
+              맞춰 캔바 디자인에 바로 쓸 수 있는 홍보 문구를 제미나이 프롬프트로 생성하고 복사할 수 있어요.
             </p>
-            <p className="text-xs text-[#8C7A6B]">
-              꿀팁: 완성한 포토카드 아래에는 꼭 <strong>*생성형 AI로 만든 이미지입니다.</strong>{' '}
-              출처 표시를 남겨요.
-            </p>
+            <button
+              type="button"
+              onClick={handleOpenCanva}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#00C4CC] hover:bg-[#00B2B8] rounded-xl transition-colors cursor-pointer"
+            >
+              <Palette className="w-3.5 h-3.5" />
+              캔바(Canva) 바로가기
+              <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+            </button>
           </div>
         </section>
       )}
@@ -309,35 +432,43 @@ export function PhotocardPromptView({
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left: Easy Click-to-Build Selector Panel */}
         <div className="lg:col-span-6 bg-white rounded-3xl border border-[#E8DCCB] p-6 space-y-6">
-          {/* Front vs Back Tab */}
+          {/* Tab: Front vs Back vs Canva Slogan */}
           <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#EFE5D8]">
-            <div className="flex items-center gap-1.5 p-1 bg-[#F6EFE6] rounded-xl">
+            <div className="flex items-center gap-1.5 p-1 bg-[#F6EFE6] rounded-xl overflow-x-auto">
               <button
                 type="button"
                 onClick={() => setSideTab('front')}
-                className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                   sideTab === 'front'
                     ? 'bg-white text-[#E86A33] shadow-xs'
                     : 'text-[#6B5B4E] hover:text-[#2D241E]'
                 }`}
               >
-                1. 앞면 그림 프롬프트
+                1. 앞면 그림
               </button>
               <button
                 type="button"
                 onClick={() => setSideTab('back')}
-                className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                   sideTab === 'back'
                     ? 'bg-white text-[#E86A33] shadow-xs'
                     : 'text-[#6B5B4E] hover:text-[#2D241E]'
                 }`}
               >
-                2. 뒷면 감성 글·버킷리스트
+                2. 뒷면 감성글
+              </button>
+              <button
+                type="button"
+                onClick={() => setSideTab('slogan')}
+                className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                  sideTab === 'slogan'
+                    ? 'bg-white text-[#00C4CC] shadow-xs font-bold'
+                    : 'text-[#6B5B4E] hover:text-[#2D241E]'
+                }`}
+              >
+                3. 캔바 홍보 문구(초·중·고급)
               </button>
             </div>
-            <span className="text-xs text-[#6B5B4E] hidden sm:inline">
-              누르기만 해도 완성돼요
-            </span>
           </div>
 
           {/* Step 1: Spot Picker */}
@@ -365,7 +496,6 @@ export function PhotocardPromptView({
 
           {sideTab === 'front' ? (
             <>
-              {/* Step 2: Spot Visual Elements */}
               <div>
                 <p className="text-xs font-bold text-[#2D241E] mb-2">
                   ② 그림에 넣을 풍경 요소 고르기 (여러 개 선택 가능)
@@ -392,7 +522,6 @@ export function PhotocardPromptView({
                 </div>
               </div>
 
-              {/* Step 3: People & Action */}
               <div>
                 <p className="text-xs font-bold text-[#2D241E] mb-2">
                   ③ 누가 무엇을 하고 있나요?
@@ -418,7 +547,6 @@ export function PhotocardPromptView({
                 </div>
               </div>
 
-              {/* Step 4: Season & Time */}
               <div>
                 <p className="text-xs font-bold text-[#2D241E] mb-2">
                   ④ 계절과 날씨·시간대 고르기
@@ -444,7 +572,6 @@ export function PhotocardPromptView({
                 </div>
               </div>
 
-              {/* Step 5: 6 Visual Art Styles */}
               <div>
                 <p className="text-xs font-bold text-[#2D241E] mb-2.5">
                   ⑤ 그림 스타일 고르기
@@ -485,9 +612,8 @@ export function PhotocardPromptView({
                 </div>
               </div>
             </>
-          ) : (
+          ) : sideTab === 'back' ? (
             <>
-              {/* Back Side: Tone Picker */}
               <div>
                 <p className="text-xs font-bold text-[#2D241E] mb-2">
                   ② 뒷면 감성 글 분위기 고르기
@@ -513,7 +639,6 @@ export function PhotocardPromptView({
                 </div>
               </div>
 
-              {/* Back Side: Bucket List Picker */}
               <div className="space-y-3">
                 <p className="text-xs font-bold text-[#2D241E]">
                   ③ &lt;{spot.name} 버킷 리스트&gt; 항목 고르기
@@ -564,7 +689,6 @@ export function PhotocardPromptView({
                 </div>
               </div>
 
-              {/* Editable Back Poem Preview */}
               <div className="space-y-2 pt-3 border-t border-[#EFE5D8]">
                 <div className="flex items-center justify-between gap-2">
                   <label
@@ -601,10 +725,95 @@ export function PhotocardPromptView({
                 />
               </div>
             </>
+          ) : (
+            <>
+              {/* Canva Slogan Studio (Beginner, Intermediate, Advanced) */}
+              <div>
+                <p className="text-xs font-bold text-[#2D241E] mb-2">
+                  ② 캔바 홍보 문구 난이도 (슬라이드 참고)
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'beginner', label: '초급 (제목 3개)' },
+                      { id: 'intermediate', label: '중급 (슬로건+해시태그)' },
+                      { id: 'advanced', label: '고급 (숏폼 기획)' },
+                    ] as const
+                  ).map((lvl) => (
+                    <button
+                      key={lvl.id}
+                      type="button"
+                      onClick={() => {
+                        setSloganEdited(false);
+                        setSloganLevel(lvl.id);
+                      }}
+                      className={`px-3 py-2 text-xs font-semibold rounded-xl transition-colors cursor-pointer ${
+                        sloganLevel === lvl.id
+                          ? 'bg-[#00C4CC] text-white'
+                          : 'bg-[#F6EFE6] text-[#5C4C3F] hover:bg-[#EDE1D2]'
+                      }`}
+                    >
+                      {lvl.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Instant AI Slogan Generator */}
+              <div className="p-4 rounded-2xl bg-[#E6F8F9] border border-[#80E4E8] space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#007A80]">
+                    AI가 추천하는 캔바 포스터 문구
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleGenerateSlogans}
+                    disabled={isGeneratingSlogan}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#00C4CC] hover:bg-[#00B2B8] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                  >
+                    {isGeneratingSlogan ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        문구 만드는 중...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-3.5 h-3.5" />
+                        새 문구 추천받기
+                      </>
+                    )}
+                  </button>
+                </div>
+                <div className="space-y-1.5">
+                  {sloganList.map((slog, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-[#B2F0F3] text-xs text-[#2D241E]"
+                    >
+                      <span className="font-semibold truncate">“{slog}”</span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await navigator.clipboard.writeText(slog);
+                          setSavedToast(`"${slog}" 문구를 복사했어요! 캔바에 붙여넣으세요.`);
+                          setTimeout(() => setSavedToast(''), 2200);
+                        }}
+                        className="px-2.5 py-1 text-[11px] font-semibold text-[#007A80] bg-[#E6F8F9] hover:bg-[#00C4CC] hover:text-white rounded-lg transition-colors shrink-0 cursor-pointer"
+                      >
+                        문구 복사
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[11px] text-[#007A80]">
+                  해시태그: {hashtagList.join('  ')}
+                </p>
+              </div>
+            </>
           )}
         </div>
 
-        {/* Right: Editable Final Gemini Prompt + Live Front/Back Photocard Preview */}
+        {/* Right: Editable Final Gemini Prompt + Live Preview */}
         <div className="lg:col-span-6 space-y-6">
           <div className="bg-white rounded-3xl border border-[#E8DCCB] overflow-hidden">
             <div
@@ -617,23 +826,29 @@ export function PhotocardPromptView({
                   <h2 className="font-display text-2xl text-[#2D241E]">
                     {sideTab === 'front'
                       ? '완성된 제미나이 그림 프롬프트'
-                      : '완성된 뒷면 글쓰기 프롬프트'}
+                      : sideTab === 'back'
+                      ? '완성된 뒷면 글쓰기 프롬프트'
+                      : '완성된 캔바 홍보 문구 프롬프트'}
                   </h2>
                   <p className="text-xs text-[#6B5B4E] mt-0.5">
                     아래 상자를 클릭해서 단어나 문장을 내 마음대로 바로 고칠 수 있어요!
                   </p>
                 </div>
                 {((sideTab === 'front' && frontEdited) ||
-                  (sideTab === 'back' && backEdited)) && (
+                  (sideTab === 'back' && backEdited) ||
+                  (sideTab === 'slogan' && sloganEdited)) && (
                   <button
                     type="button"
                     onClick={() => {
                       if (sideTab === 'front') {
                         setFrontEdited(false);
                         setFrontPromptText(computeAutoFrontPrompt());
-                      } else {
+                      } else if (sideTab === 'back') {
                         setBackEdited(false);
                         setBackPromptText(computeAutoBackPrompt());
+                      } else {
+                        setSloganEdited(false);
+                        setSloganPromptText(computeAutoSloganPrompt());
                       }
                     }}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-[#6B5B4E] hover:text-[#E86A33] cursor-pointer whitespace-nowrap"
@@ -652,9 +867,12 @@ export function PhotocardPromptView({
                   if (sideTab === 'front') {
                     setFrontPromptText(e.target.value);
                     setFrontEdited(true);
-                  } else {
+                  } else if (sideTab === 'back') {
                     setBackPromptText(e.target.value);
                     setBackEdited(true);
+                  } else {
+                    setSloganPromptText(e.target.value);
+                    setSloganEdited(true);
                   }
                 }}
                 className="w-full p-4 text-[15px] leading-relaxed font-medium text-[#2D241E] bg-[#FFFBF5] border-2 border-[#E8DCCB] focus:border-[#E86A33] focus:bg-white rounded-2xl resize-y"
@@ -697,26 +915,24 @@ export function PhotocardPromptView({
                   )}
                 </button>
 
-                {sideTab === 'front' && (
-                  <button
-                    type="button"
-                    onClick={handlePolishFrontPrompt}
-                    disabled={isPolishing}
-                    className="inline-flex items-center gap-1.5 px-4 py-3 text-xs font-semibold text-[#2D241E] bg-[#F6EFE6] hover:bg-[#EDE1D2] disabled:opacity-60 rounded-2xl transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    {isPolishing ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        다듬는 중...
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-3.5 h-3.5 text-[#E86A33]" />
-                        AI로 더 예쁘게 다듬기
-                      </>
-                    )}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={handlePolishPrompt}
+                  disabled={isPolishing}
+                  className="inline-flex items-center gap-1.5 px-4 py-3 text-xs font-semibold text-[#2D241E] bg-[#F6EFE6] hover:bg-[#EDE1D2] disabled:opacity-60 rounded-2xl transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {isPolishing ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      다듬는 중...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5 text-[#E86A33]" />
+                      AI로 더 멋지게 다듬기
+                    </>
+                  )}
+                </button>
 
                 <button
                   type="button"
@@ -728,102 +944,128 @@ export function PhotocardPromptView({
                 </button>
               </div>
 
-              <div className="pt-3 border-t border-[#EFE5D8] flex flex-wrap gap-x-5 gap-y-1 text-xs text-[#6B5B4E]">
-                <span>1단계. 복사 버튼 누르기</span>
-                <span>·</span>
-                <span>2단계. 제미나이(Gemini)에 붙여넣고 그림 받기</span>
-                <span>·</span>
-                <span>3단계. 아래 미리보기에 내 그림 올려보기</span>
+              <div className="pt-3 border-t border-[#EFE5D8] flex flex-wrap items-center justify-between gap-3 text-xs text-[#6B5B4E]">
+                <span>1. 복사하기 → 2. 제미나이(Gemini)에 넣고 그림·문구 만들기 → 3. 캔바(Canva)로 꾸미기</span>
+                <button
+                  type="button"
+                  onClick={handleOpenCanva}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold text-white bg-[#00C4CC] hover:bg-[#00B2B8] rounded-lg cursor-pointer whitespace-nowrap"
+                >
+                  <Palette className="w-3.5 h-3.5" />
+                  캔바 바로가기
+                  <ExternalLink className="w-3 h-3 opacity-80" />
+                </button>
               </div>
             </div>
           </div>
 
-          {/* Live Front & Back Photocard Preview */}
-          <div className="studio-dot-grid rounded-3xl border border-[#E8DCCB] p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-lg text-[#2D241E]">
-                내 포토카드 앞·뒷면 예상 모습
-              </h3>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#2D241E] bg-white border border-[#DFCBB4] hover:border-[#E86A33] rounded-xl cursor-pointer whitespace-nowrap"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                제미나이에서 만든 그림 올려보기
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleUploadFrontImage}
-                className="hidden"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              {/* Front Card Preview */}
-              <div className="space-y-1.5">
-                <p className="text-[11px] font-semibold text-[#6B5B4E] text-center">
-                  앞면 (그림)
-                </p>
-                <div className="aspect-[3/4] rounded-2xl overflow-hidden bg-white border border-[#DFCBB4] shadow-xs relative">
-                  <img
-                    src={uploadedFrontImg || currentStyle.previewImage}
-                    alt="포토카드 앞면 미리보기"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute bottom-2 left-2.5 right-2.5">
-                    <span className="inline-block px-2 py-0.5 text-[10px] font-medium bg-white/85 text-[#2D241E] rounded">
-                      *생성형 AI로 만든 이미지입니다.
-                    </span>
-                  </div>
-                </div>
+          {/* Live Preview / Mockup */}
+          {sideTab !== 'slogan' ? (
+            <div className="studio-dot-grid rounded-3xl border border-[#E8DCCB] p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-lg text-[#2D241E]">
+                  내 포토카드 앞·뒷면 예상 모습
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#2D241E] bg-white border border-[#DFCBB4] hover:border-[#E86A33] rounded-xl cursor-pointer whitespace-nowrap"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  제미나이에서 만든 그림 올려보기
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleUploadFrontImage}
+                  className="hidden"
+                />
               </div>
 
-              {/* Back Card Preview */}
-              <div className="space-y-1.5">
-                <p className="text-[11px] font-semibold text-[#6B5B4E] text-center">
-                  뒷면 (감성 글 & 버킷리스트)
-                </p>
-                <div className="aspect-[3/4] rounded-2xl overflow-hidden border border-[#DFCBB4] shadow-xs relative bg-[#FFF9EF]">
-                  <img
-                    src={uploadedFrontImg || currentStyle.previewImage}
-                    alt=""
-                    aria-hidden="true"
-                    referrerPolicy="no-referrer"
-                    className="absolute inset-0 w-full h-full object-cover opacity-35"
-                  />
-                  <div className="relative h-full p-4 flex flex-col justify-between">
-                    <div className="flex-1 bg-white/85 backdrop-blur-[2px] rounded-xl p-4 flex flex-col justify-between text-center">
-                      <p className="text-xs leading-6 text-[#2D241E] font-medium whitespace-pre-line my-auto">
-                        {backPoem}
-                      </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold text-[#6B5B4E] text-center">
+                    앞면 (그림)
+                  </p>
+                  <div className="aspect-[3/4] rounded-2xl overflow-hidden bg-white border border-[#DFCBB4] shadow-xs relative">
+                    <img
+                      src={uploadedFrontImg || currentStyle.previewImage}
+                      alt="포토카드 앞면 미리보기"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute bottom-2 left-2.5 right-2.5">
+                      <span className="inline-block px-2 py-0.5 text-[10px] font-medium bg-white/85 text-[#2D241E] rounded">
+                        *생성형 AI로 만든 이미지입니다.
+                      </span>
+                    </div>
+                  </div>
+                </div>
 
-                      <div className="pt-3 border-t border-[#E8DCCB] text-left space-y-1.5">
-                        <p className="text-xs font-bold text-[#2D241E] text-center">
-                          &lt;{spot.name} 버킷 리스트&gt;
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold text-[#6B5B4E] text-center">
+                    뒷면 (감성 글 & 버킷리스트)
+                  </p>
+                  <div className="aspect-[3/4] rounded-2xl overflow-hidden border border-[#DFCBB4] shadow-xs relative bg-[#FFF9EF]">
+                    <img
+                      src={uploadedFrontImg || currentStyle.previewImage}
+                      alt=""
+                      aria-hidden="true"
+                      referrerPolicy="no-referrer"
+                      className="absolute inset-0 w-full h-full object-cover opacity-35"
+                    />
+                    <div className="relative h-full p-4 flex flex-col justify-between">
+                      <div className="flex-1 bg-white/85 backdrop-blur-[2px] rounded-xl p-4 flex flex-col justify-between text-center">
+                        <p className="text-xs leading-6 text-[#2D241E] font-medium whitespace-pre-line my-auto">
+                          {backPoem}
                         </p>
-                        {selectedBuckets.slice(0, 3).map((item, idx) => (
-                          <div
-                            key={idx}
-                            className="flex items-start gap-2 text-[11px] text-[#3F332A]"
-                          >
-                            <span
-                              aria-hidden="true"
-                              className="w-3.5 h-3.5 mt-0.5 rounded-[3px] border border-[#5C4C3F] shrink-0"
-                            />
-                            <span className="leading-snug">{item}</span>
-                          </div>
-                        ))}
+
+                        <div className="pt-3 border-t border-[#E8DCCB] text-left space-y-1.5">
+                          <p className="text-xs font-bold text-[#2D241E] text-center">
+                            &lt;{spot.name} 버킷 리스트&gt;
+                          </p>
+                          {selectedBuckets.slice(0, 3).map((item, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-start gap-2 text-[11px] text-[#3F332A]"
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="w-3.5 h-3.5 mt-0.5 rounded-[3px] border border-[#5C4C3F] shrink-0"
+                              />
+                              <span className="leading-snug">{item}</span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="bg-[#E6F8F9] rounded-3xl border border-[#80E4E8] p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-lg text-[#005C60]">
+                  캔바(Canva) 디자인 활용 팁
+                </h3>
+                <button
+                  type="button"
+                  onClick={handleOpenCanva}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#00C4CC] hover:bg-[#00B2B8] rounded-xl cursor-pointer"
+                >
+                  <Palette className="w-3.5 h-3.5" />
+                  캔바로 이동하기
+                  <ExternalLink className="w-3 h-3 opacity-80" />
+                </button>
+              </div>
+              <p className="text-xs text-[#006E73] leading-relaxed">
+                위에서 만든 홍보 문구와 제미나이 AI 이미지를 복사하여 캔바(Canva)의 <strong>[텍스트 추가]</strong>와{' '}
+                <strong>[업로드]</strong> 기능에 붙여넣으면, 첨부해주신 수업 슬라이드처럼 나만의 멋진 고장 홍보 포스터와 굿즈 디자인을 완성할 수 있어요!
+              </p>
+            </div>
+          )}
         </div>
       </section>
     </main>

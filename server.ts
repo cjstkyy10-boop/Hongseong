@@ -36,7 +36,7 @@ function extractApiError(error: unknown): { status: number; message: string } {
   if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429') || raw.includes('UNAVAILABLE') || raw.includes('503')) {
     return {
       status: 429,
-      message: 'AI 서버가 잠시 바쁘거나 일시적인 응답 지연이 발생했어요. 직접 프롬프트를 복사해 쓰시거나 3초 뒤에 다시 시도해 주세요!',
+      message: 'AI 서버가 잠시 바쁘거나 일시적인 응답 지연이 발생했어요. 기본 추천 문구를 활용하시거나 3초 뒤에 다시 시도해 주세요!',
     };
   }
   return {
@@ -45,7 +45,7 @@ function extractApiError(error: unknown): { status: number; message: string } {
   };
 }
 
-// 1. Polish an image/character prompt for Gemini with robust fallback
+// 1. Polish image/character/slogan prompt for Gemini
 app.post('/api/ai/polish-prompt', async (req, res) => {
   try {
     const { kind = 'photocard', draftPrompt = '', place = '풍경' } = req.body ?? {};
@@ -58,14 +58,16 @@ app.post('/api/ai/polish-prompt', async (req, res) => {
       const ai = getAiClient();
       const kindGuide =
         kind === 'character'
-          ? '굿즈용 귀여운 캐릭터 이미지 생성 프롬프트. 흰색 배경, 캐릭터 한 마리, 표정, 소품, 입체적인 3D/일러스트 질감이 또렷하게 살아나도록 다듬어 주세요.'
+          ? '굿즈용 귀여운 캐릭터 이미지 생성 프롬프트. 흰색 배경, 캐릭터 한 마리, 표정, 소품, 3D/일러스트 질감이 또렷하게 살아나도록 다듬어 주세요.'
+          : kind === 'slogan'
+          ? '캔바(Canva) 디자인 포스터에 바로 쓸 수 있는 감동적이고 재치 있는 홍보 문구와 슬로건, 해시태그 5개를 JSON으로 만들어 주세요.'
           : '포토카드 앞면 이미지 생성 프롬프트. 장소 이름이나 행정구역을 억지로 반복하지 않고, 눈에 보이는 풍경·인물 모습·따뜻한 빛·그림 스타일이 생생하게 그려지도록 다듬어 주세요.';
 
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
         contents: `초안 프롬프트: "${cleanDraft}"\n주제: ${place}\n목적: ${kindGuide}`,
         config: {
-          systemInstruction: '초등학생 미술·디지털 디자인 수업을 돕는 따뜻한 선생님입니다. 명확하고 선명한 이미지 생성 프롬프트로 다듬어 주세요.',
+          systemInstruction: '초등학생 미술·디지털 디자인 수업을 돕는 따뜻한 선생님입니다. 명확하고 선명한 결과가 나오도록 다듬어 주세요.',
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: 'application/json',
           responseSchema: {
@@ -73,6 +75,8 @@ app.post('/api/ai/polish-prompt', async (req, res) => {
             properties: {
               polishedPrompt: { type: Type.STRING },
               teacherTip: { type: Type.STRING },
+              slogans: { type: Type.ARRAY, items: { type: Type.STRING } },
+              hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
             },
             required: ['polishedPrompt', 'teacherTip'],
           },
@@ -80,18 +84,22 @@ app.post('/api/ai/polish-prompt', async (req, res) => {
       });
 
       const parsed = JSON.parse((response.text ?? '{}').trim());
-      if (parsed.polishedPrompt) {
+      if (parsed.polishedPrompt || parsed.slogans) {
         return res.json(parsed);
       }
     } catch {
-      // Fallback if upstream AI is temporarily busy (503/429)
+      // Fallback
     }
 
-    // Graceful local fallback to ensure zero UI error blocks
-    const fallbackPolished = `${cleanDraft}, 고품질 일러스트레이션, 선명하고 디테일한 묘사, 따뜻하고 감성적인 조명, 완성도 높은 마감`;
     return res.json({
-      polishedPrompt: fallbackPolished,
-      teacherTip: 'AI 서버가 잠시 바빠서 디테일과 화질을 높여주는 수호천사 문구를 덧붙였어요!',
+      polishedPrompt: `${cleanDraft}, 캔바 디자인 포스터용 고품질 완성도`,
+      teacherTip: 'AI 서버가 잠시 바빠서 완성도를 높여주는 문구를 덧붙였어요!',
+      slogans: [
+        `눈부신 풍경과 추억이 가득한 ${place}!`,
+        `지금 바로 캔바에서 나만의 작품을 완성해봐요!`,
+        `소중한 사람과 함께 떠나는 힐링 여행!`,
+      ],
+      hashtags: [`#${place}`, '#캔바디자인', '#포스터제작', '#우리동네자랑', '#힐링여행'],
     });
   } catch (error) {
     const { status, message } = extractApiError(error);
