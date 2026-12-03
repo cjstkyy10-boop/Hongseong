@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Jua", "IBM Plex Sans KR", sans-serif;
+  --font-sans: "IBM Plex Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: #2D241E;
+    background-color: #FFFBF5;
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button, a, input, select, textarea {
+    outline-color: #E86A33;
+  }
+}
+
+.studio-dot-grid {
+  background-color: #F6EFE6;
+  background-image: radial-gradient(#D9C8B4 1.15px, transparent 1.15px);
+  background-size: 20px 20px;
+}
+
+.sketchbook-rings {
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent 0px,
+    transparent 22px,
+    #8F7D6C 22px,
+    #8F7D6C 28px,
+    transparent 28px,
+    transparent 44px
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
